@@ -254,6 +254,8 @@
       <div><span class="key-badge">W A S D</span> 이동 &nbsp;|&nbsp; <span class="key-badge">Space</span> 무적 대쉬</div>
       <div><span class="key-badge">마우스 좌클릭</span> 기본 마법 (불: 홀드 연사) &nbsp;|&nbsp; <span class="key-badge">마우스 우클릭</span> 속성 특수 스킬 (바위: 홀드 차징)</div>
       <div><span class="key-badge">E</span> / <span class="key-badge">Q</span> 아이템 방 상자에서 배운 속성 마법 전환</div>
+      <div><span class="key-badge">F</span> 차원 이동 반지 획득 시 마우스 위치로 순간이동</div>
+      <div><span class="key-badge">R</span> 초신성 폭발 획득 시 현재 속성 기반 광역 폭발</div>
     </div>
 
     <button class="action-btn" id="start-btn">게임 시작 (Enter)</button>
@@ -389,6 +391,21 @@ const CONFIG = {
   ITEM_DAMAGE_REDUCE: 0.20,         // 수호의 부적 받는 피해 감소율(-20%)
   ITEM_DAMAGE_REDUCE_MAX: 0.50,     // 받는 피해 감소 최대 상한(50%)
   ITEM_INVULN_BONUS: 0.35,          // 수호의 부적 피격 후 추가 무적 시간(초)
+  ITEM_TELEPORT_CHARGES: 2,         // 차원 이동 반지 획득 시 순간이동 충전 횟수
+  ITEM_TELEPORT_COOLDOWN: 4.0,      // 순간이동 발동 후 쿨타임(초)
+  ITEM_TELEPORT_INVULN: 0.4,        // 순간이동 직후 무적 시간(초)
+
+  // 초신성 폭발 설정
+  ITEM_SUPERNOVA_CHARGES: 1,        // 초신성 폭발 획득 시 충전 횟수
+  ITEM_SUPERNOVA_DAMAGE: 90,        // 초신성 폭발 기본 피해량
+  ITEM_SUPERNOVA_RADIUS: 200,       // 초신성 폭발 범위 반경(px)
+  ITEM_SUPERNOVA_COOLDOWN: 10.0,    // 초신성 폭발 쿨타임(초)
+
+  // 질풍의 장화 설정 (기존 바람의 장화와 별도)
+  ITEM_SPRINT_BOOTS_BONUS: 0.20,    // 질풍의 장화 이동속도 증가율(+20%)
+
+  // 거인의 심장 설정 (순수 최대체력 증가)
+  ITEM_GIANT_HEART_HP: 30,          // 거인의 심장 최대 체력 증가량
 
   // 스테이지(1-1 ~ 1-5 일반 방 → 1-6 보스 방) 및 몬스터 설정
   STAGE_COMBAT_ROOMS: 5,        // 보스 방 등장까지 클리어해야 하는 일반 전투 방 개수
@@ -667,6 +684,30 @@ const CHEST_ITEMS = [
     icon: '🛡️',
     title: '수호의 부적',
     desc: `받는 피해가 ${Math.round(CONFIG.ITEM_DAMAGE_REDUCE * 100)}% 줄고 피격 무적 시간이 ${CONFIG.ITEM_INVULN_BONUS}초 늘어납니다.`
+  },
+  {
+    id: 'item_teleport',
+    icon: '🔮',
+    title: '차원 이동 반지',
+    desc: `[F] 키로 마우스 위치로 순간이동합니다. ${CONFIG.ITEM_TELEPORT_CHARGES}회 충전, 쿨타임 ${CONFIG.ITEM_TELEPORT_COOLDOWN}초. (중첩 획득 가능)`
+  },
+  {
+    id: 'item_supernova',
+    icon: '💥',
+    title: '초신성 폭발',
+    desc: `[R] 키로 현재 속성 기반 대형 폭발을 일으킵니다. 반경 ${CONFIG.ITEM_SUPERNOVA_RADIUS}px, 피해 ${CONFIG.ITEM_SUPERNOVA_DAMAGE}, 쿨타임 ${CONFIG.ITEM_SUPERNOVA_COOLDOWN}초.`
+  },
+  {
+    id: 'item_sprint_boots',
+    icon: '👟',
+    title: '질풍의 장화',
+    desc: `이동 속도가 ${Math.round(CONFIG.ITEM_SPRINT_BOOTS_BONUS * 100)}% 빨라집니다. (중첩 가능)`
+  },
+  {
+    id: 'item_giant_heart',
+    icon: '❤️',
+    title: '거인의 심장',
+    desc: `최대 체력이 ${CONFIG.ITEM_GIANT_HEART_HP} 영구 증가합니다.`
   }
 ];
 
@@ -754,7 +795,11 @@ const player = {
   invulnTimer: 0,
   trapTimer: 0,            // 적 마법사의 물방울/덩굴 속박 시간
   trapType: null,          // 'bubble' | 'vine' | null
-  walkAnim: 0
+  walkAnim: 0,
+  teleportCharges: 0,      // 차원 이동 반지 충전 횟수
+  teleportCooldownTimer: 0, // 순간이동 쿨타임 타이머
+  supernovaCharges: 0,     // 초신성 폭발 충전 횟수
+  supernovaCooldownTimer: 0 // 초신성 폭발 쿨타임 타이머
 };
 
 function hasUpgrade(upgradeId) {
@@ -858,6 +903,12 @@ window.addEventListener('keydown', (e) => {
   if (code === 'Space' && player.dashCooldownTimer <= 0 && player.dashTimer <= 0 && player.trapTimer <= 0) {
     triggerDash();
   }
+  if (code === 'KeyF') {
+    triggerTeleport();
+  }
+  if (code === 'KeyR') {
+    triggerSupernova();
+  }
   if (code === 'KeyE') {
     cycleElement(-1);
   } else if (code === 'KeyQ') {
@@ -935,6 +986,11 @@ function startNewGame() {
   player.invulnTimer = 0;
   player.trapTimer = 0;
   player.trapType = null;
+
+  player.teleportCharges = 0;
+  player.teleportCooldownTimer = 0;
+  player.supernovaCharges = 0;
+  player.supernovaCooldownTimer = 0;
 
   roomState.stageN = 1;
   roomState.stageM = 1;
@@ -1417,6 +1473,15 @@ function applySpellbookChoice(choice) {
         +(player.damageReduce + CONFIG.ITEM_DAMAGE_REDUCE).toFixed(2)
       );
       player.invulnBonus += CONFIG.ITEM_INVULN_BONUS;
+    } else if (choice.itemId === 'item_teleport') {
+      player.teleportCharges += CONFIG.ITEM_TELEPORT_CHARGES;
+    } else if (choice.itemId === 'item_supernova') {
+      player.supernovaCharges += CONFIG.ITEM_SUPERNOVA_CHARGES;
+    } else if (choice.itemId === 'item_sprint_boots') {
+      player.speedBonus += CONFIG.ITEM_SPRINT_BOOTS_BONUS;
+    } else if (choice.itemId === 'item_giant_heart') {
+      player.maxHp += CONFIG.ITEM_GIANT_HEART_HP;
+      player.hp = Math.min(player.maxHp, player.hp + CONFIG.ITEM_GIANT_HEART_HP);
     }
     addFloatingText(sb.x, sb.y - 40, `${choice.icon} ${choice.title} 획득!`, '#059669');
     spawnParticles(sb.x, sb.y, '#10b981', 22);
@@ -1508,6 +1573,70 @@ function triggerDash() {
   player.dashTimer = CONFIG.DASH_DURATION;
   player.dashCooldownTimer = applyCooldown(CONFIG.DASH_COOLDOWN);
   spawnParticles(player.x, player.y, '#ffffff', 10);
+}
+
+function triggerTeleport() {
+  if (gameState !== 'PLAYING') return;
+  if (player.teleportCharges <= 0) return;
+  if (player.teleportCooldownTimer > 0) return;
+
+  const wall = CONFIG.WALL_THICKNESS + player.radius + 4;
+  const tx = Math.max(wall, Math.min(CONFIG.CANVAS_WIDTH - wall, mouse.x));
+  const ty = Math.max(wall, Math.min(CONFIG.CANVAS_HEIGHT - wall, mouse.y));
+
+  // 출발지 파티클
+  spawnParticles(player.x, player.y, '#a78bfa', 18);
+
+  player.x = tx;
+  player.y = ty;
+
+  // 도착지 파티클 + 짧은 무적
+  spawnParticles(player.x, player.y, '#c4b5fd', 18);
+  player.invulnTimer = Math.max(player.invulnTimer, CONFIG.ITEM_TELEPORT_INVULN);
+  player.teleportCharges -= 1;
+  player.teleportCooldownTimer = CONFIG.ITEM_TELEPORT_COOLDOWN;
+
+  addFloatingText(player.x, player.y - 36, '🔮 순간이동!', '#a78bfa');
+}
+
+function triggerSupernova() {
+  if (gameState !== 'PLAYING') return;
+  if (player.supernovaCharges <= 0) return;
+  if (player.supernovaCooldownTimer > 0) return;
+
+  const el = getCurrentElement();
+  const elObj = ELEMENTS[el];
+  const radius = CONFIG.ITEM_SUPERNOVA_RADIUS;
+  const baseDmg = CONFIG.ITEM_SUPERNOVA_DAMAGE;
+
+  // 범위 내 모든 적에게 현재 속성 피해 적용
+  let hitCount = 0;
+  for (const target of getAllEnemyTargets()) {
+    const dx = target.x - player.x;
+    const dy = target.y - player.y;
+    if (dx * dx + dy * dy <= radius * radius) {
+      dealElementDamageToEnemy(target, baseDmg, el);
+      hitCount++;
+    }
+  }
+
+  // 폭발 파티클 (다량)
+  spawnParticles(player.x, player.y, elObj.color, 40);
+  spawnParticles(player.x, player.y, elObj.lightColor, 25);
+
+  // 폭발 웨이브 이펙트 (광역 표시용 파티클 링)
+  for (let i = 0; i < 12; i++) {
+    const angle = (Math.PI * 2 / 12) * i;
+    const ex = player.x + Math.cos(angle) * radius * 0.7;
+    const ey = player.y + Math.sin(angle) * radius * 0.7;
+    spawnParticles(ex, ey, elObj.color, 6);
+  }
+
+  player.supernovaCharges -= 1;
+  player.supernovaCooldownTimer = CONFIG.ITEM_SUPERNOVA_COOLDOWN;
+
+  const hitMsg = hitCount > 0 ? ` (${hitCount}마리 적중!)` : ' (빗나감)';
+  addFloatingText(player.x, player.y - 48, `💥 초신성 폭발${hitMsg}`, elObj.color);
 }
 
 // 마우스 좌클릭 기본 공격
@@ -2150,6 +2279,8 @@ function update(dt) {
   if (player.skillTimer > 0) player.skillTimer -= dt;
   if (player.dashCooldownTimer > 0) player.dashCooldownTimer -= dt;
   if (player.invulnTimer > 0) player.invulnTimer -= dt;
+  if (player.teleportCooldownTimer > 0) player.teleportCooldownTimer -= dt;
+  if (player.supernovaCooldownTimer > 0) player.supernovaCooldownTimer -= dt;
   if (player.trapTimer > 0) {
     player.trapTimer -= dt;
     if (player.trapTimer <= 0) player.trapType = null;
@@ -3545,13 +3676,32 @@ function drawMockupHUD() {
   const dashReady = player.dashCooldownTimer <= 0 ? '준비 완료!' : `${player.dashCooldownTimer.toFixed(1)}초`;
   ctx.fillText(`우클릭(${curEl.skillName}): ${skillReady}  |  대쉬(Space): ${dashReady}`, 208, 29);
 
+  // 순간이동 HUD (차원 이동 반지 보유 시)
+  let hudRow2Y = 49;
+  if (player.collectedItems.includes('item_teleport')) {
+    const tpReady = player.teleportCooldownTimer <= 0 ? '준비!' : `${player.teleportCooldownTimer.toFixed(1)}초`;
+    const tpColor = player.teleportCharges > 0 && player.teleportCooldownTimer <= 0 ? '#a78bfa' : '#6b7280';
+    ctx.fillStyle = tpColor;
+    ctx.fillText(`🔮 순간이동(F): ${player.teleportCharges}회 남음 | ${tpReady}`, 208, 49);
+    hudRow2Y = 65;
+  }
+
+  // 초신성 폭발 HUD (보유 시)
+  if (player.collectedItems.includes('item_supernova')) {
+    const snReady = player.supernovaCooldownTimer <= 0 ? '준비!' : `${player.supernovaCooldownTimer.toFixed(1)}초`;
+    const snColor = player.supernovaCharges > 0 && player.supernovaCooldownTimer <= 0 ? '#f97316' : '#6b7280';
+    ctx.fillStyle = snColor;
+    ctx.fillText(`💥 초신성 폭발(R): ${player.supernovaCharges}회 남음 | ${snReady}`, 208, hudRow2Y);
+    hudRow2Y += 16;
+  }
+
   // 현재 장착 속성에서 배운 스킬 강화 표시
   const curUpgrades = SKILL_UPGRADES[curEl.id]
     .filter(u => hasUpgrade(u.id))
     .map(u => u.title);
   if (curUpgrades.length > 0) {
     ctx.fillStyle = '#4338ca';
-    ctx.fillText(`⚡ 스킬 강화: ${curUpgrades.join(' / ')}`, 208, 49);
+    ctx.fillText(`⚡ 스킬 강화: ${curUpgrades.join(' / ')}`, 208, hudRow2Y);
   }
 
   // 3. 우측 상단 스테이지 N-M 및 테마 안내 배지
